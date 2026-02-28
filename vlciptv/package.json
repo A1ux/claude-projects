@@ -1,0 +1,13 @@
+{
+  "name": "iptv-vlc-proxy",
+  "version": "1.0.0",
+  "description": "Local HLS proxy for VLC — injects correct User-Agent and headers for IPTV streams",
+  "main": "proxy.js",
+  "scripts": {
+    "start": "node proxy.js",
+    "dev": "node --watch proxy.js"
+  },
+  "engines": {
+    "node": ">=14.0.0"
+  }
+}

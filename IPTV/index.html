@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Live Stream Player</title>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #07090d;
+    --surface: #0d1117;
+    --surface2: #131920;
+    --border: #1c2733;
+    --accent: #00d4ff;
+    --accent-dim: rgba(0,212,255,0.10);
+    --text: #ddeeff;
+    --text-dim: #4a6a7a;
+    --text-mid: #7a9aaa;
+    --red: #ff2244;
+    --green: #00e87a;
+    --yellow: #ffd046;
+  }
+
+  * { margin:0; padding:0; box-sizing:border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Syne', sans-serif;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    padding: 32px 20px 40px;
+  }
+
+  body::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: repeating-linear-gradient(0deg,transparent,transparent 3px,rgba(0,0,0,0.04) 3px,rgba(0,0,0,0.04) 4px);
+    pointer-events: none;
+    z-index: 9999;
+  }
+
+  .header {
+    width: 100%; max-width: 920px;
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 28px;
+  }
+  .logo { display:flex; align-items:center; gap:10px; font-size:22px; font-weight:800; letter-spacing:-0.5px; }
+  .logo-box { width:32px; height:32px; background:var(--accent); border-radius:8px; display:flex; align-items:center; justify-content:center; font-size:16px; color:var(--bg); }
+  .logo-em { color:var(--accent); }
+  .logo-dim { color:var(--text-dim); font-weight:400; }
+
+  .proxy-pill {
+    font-family:'JetBrains Mono',monospace; font-size:10px; font-weight:500;
+    padding:4px 10px; border-radius:20px;
+    border:1px solid rgba(0,232,122,0.3); background:rgba(0,232,122,0.07); color:var(--green);
+    transition:all 0.3s;
+  }
+  .proxy-pill.offline { border-color:rgba(255,34,68,0.3); background:rgba(255,34,68,0.07); color:var(--red); }
+
+  .input-card {
+    width:100%; max-width:920px;
+    background:var(--surface); border:1px solid var(--border); border-radius:14px;
+    padding:20px; margin-bottom:20px;
+    display:flex; flex-direction:column; gap:14px;
+  }
+  .input-row { display:flex; gap:10px; align-items:center; }
+
+  input[type="url"], input[type="text"] {
+    background:var(--surface2); border:1px solid var(--border); color:var(--text);
+    font-family:'JetBrains Mono',monospace; font-size:13px;
+    padding:10px 14px; border-radius:8px; outline:none; flex:1;
+    transition:border-color 0.2s, box-shadow 0.2s;
+  }
+  input:focus { border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-dim); }
+  input::placeholder { color:var(--text-dim); }
+
+  .btn {
+    background:var(--accent); color:var(--bg); border:none;
+    font-family:'Syne',sans-serif; font-weight:700; font-size:13px;
+    padding:10px 20px; border-radius:8px; cursor:pointer;
+    white-space:nowrap; letter-spacing:0.5px;
+    transition:opacity 0.2s, transform 0.1s; flex-shrink:0;
+  }
+  .btn:hover { opacity:0.82; }
+  .btn:active { transform:scale(0.97); }
+  .btn-stop { background:transparent; border:1px solid var(--border); color:var(--text-mid); }
+  .btn-stop:hover { border-color:var(--red); color:var(--red); opacity:1; }
+
+  .token-row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .token-label { font-size:10px; font-weight:700; letter-spacing:1.5px; text-transform:uppercase; color:var(--text-dim); flex-shrink:0; }
+  .token-badge {
+    font-family:'JetBrains Mono',monospace; font-size:11px;
+    padding:3px 10px; border-radius:6px;
+    background:var(--surface2); border:1px solid var(--border); color:var(--text-mid);
+    max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  }
+  .token-badge.set { border-color:rgba(0,212,255,0.3); color:var(--accent); background:var(--accent-dim); }
+
+  .player-card {
+    width:100%; max-width:920px;
+    background:#000; border:1px solid var(--border); border-radius:14px;
+    overflow:hidden; position:relative; aspect-ratio:16/9;
+  }
+  video { width:100%; height:100%; display:block; object-fit:contain; background:#000; }
+
+  .idle-overlay {
+    position:absolute; inset:0;
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px;
+    background:#000; z-index:3; transition:opacity 0.4s;
+  }
+  .idle-overlay.hidden { opacity:0; pointer-events:none; }
+  .idle-icon { font-size:80px; opacity:0.15; }
+  .idle-title { font-size:24px; font-weight:800; color:var(--text-mid); }
+  .idle-hint { font-size:11px; font-family:'JetBrains Mono',monospace; color:var(--text-dim); text-align:center; line-height:2; }
+  .idle-blink { font-size:11px; font-weight:700; letter-spacing:2px; text-transform:uppercase; color:var(--accent); animation:blink 2s ease-in-out infinite; }
+  @keyframes blink { 0%,100%{opacity:1}50%{opacity:0.2} }
+
+  .buffer-overlay {
+    position:absolute; inset:0;
+    display:flex; align-items:center; justify-content:center;
+    background:rgba(0,0,0,0.6); z-index:4;
+    opacity:0; pointer-events:none; transition:opacity 0.3s;
+  }
+  .buffer-overlay.show { opacity:1; }
+  .spinner { width:44px; height:44px; border:3px solid rgba(255,255,255,0.1); border-top-color:var(--accent); border-radius:50%; animation:spin 0.7s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+
+  .status-bar {
+    width:100%; max-width:920px; margin-top:14px;
+    display:flex; background:var(--surface); border:1px solid var(--border); border-radius:10px; overflow:hidden;
+  }
+  .sb-item { flex:1; padding:10px 16px; border-right:1px solid var(--border); display:flex; flex-direction:column; gap:3px; }
+  .sb-item:last-child { border-right:none; }
+  .sb-key { font-size:9px; font-weight:700; letter-spacing:1.5px; text-transform:uppercase; color:var(--text-dim); }
+  .sb-val { font-family:'JetBrains Mono',monospace; font-size:12px; color:var(--text-mid); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .sb-val.live { color:var(--red); }
+  .sb-val.ok   { color:var(--green); }
+  .sb-val.warn { color:var(--yellow); }
+  .sb-val.err  { color:var(--red); }
+
+  .live-badge { display:inline-flex; align-items:center; gap:5px; font-size:9px; font-weight:700; letter-spacing:1.5px; padding:2px 8px; border-radius:20px; background:rgba(255,34,68,0.12); border:1px solid rgba(255,34,68,0.3); color:var(--red); }
+  .live-dot { width:6px; height:6px; background:var(--red); border-radius:50%; animation:livepulse 1s ease-in-out infinite; }
+  @keyframes livepulse { 0%,100%{opacity:1}50%{opacity:0.2} }
+
+  .log-card { width:100%; max-width:920px; margin-top:14px; background:var(--surface); border:1px solid var(--border); border-radius:10px; overflow:hidden; }
+  .log-header { padding:8px 16px; border-bottom:1px solid var(--border); font-size:10px; font-weight:700; letter-spacing:1.5px; text-transform:uppercase; color:var(--text-dim); display:flex; justify-content:space-between; align-items:center; }
+  .log-clear { font-size:10px; color:var(--text-dim); cursor:pointer; font-weight:400; letter-spacing:0; text-transform:none; }
+  .log-clear:hover { color:var(--text-mid); }
+  #log-lines { padding:10px 16px; font-family:'JetBrains Mono',monospace; font-size:11px; max-height:120px; overflow-y:auto; scrollbar-width:thin; scrollbar-color:var(--border) transparent; display:flex; flex-direction:column; gap:3px; }
+  .log-line { color:var(--text-dim); line-height:1.6; }
+  .log-line.ok   { color:var(--green); }
+  .log-line.err  { color:var(--red); }
+  .log-line.warn { color:var(--yellow); }
+  .log-line.info { color:var(--accent); }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div class="logo">
+    <div class="logo-box">▶</div>
+    <span class="logo-em">LIVE</span><span class="logo-dim">stream</span>
+  </div>
+  <div class="proxy-pill" id="proxy-pill">⬤ checking proxy…</div>
+</div>
+
+<div class="input-card">
+  <div class="input-row">
+    <input type="url" id="stream-url"
+      placeholder="https://edgestreams.pro/hls/377qj1h2727.m3u8?st=TOKEN&e=EXPIRY">
+    <button class="btn" onclick="startStream()">▶ PLAY</button>
+    <button class="btn btn-stop" onclick="stopStream()">■ STOP</button>
+  </div>
+  <div class="token-row">
+    <span class="token-label">Detected:</span>
+    <span class="token-badge" id="tok-host">host: —</span>
+    <span class="token-badge" id="tok-st">st: —</span>
+    <span class="token-badge" id="tok-e">e: —</span>
+  </div>
+</div>
+
+<div class="player-card">
+  <video id="vid" controls autoplay playsinline></video>
+  <div class="idle-overlay" id="idle">
+    <div class="idle-icon">📡</div>
+    <div class="idle-title">Ready to stream</div>
+    <div class="idle-hint">
+      Paste your .m3u8 URL (including token params)<br>
+      The proxy injects User-Agent + headers automatically
+    </div>
+    <div class="idle-blink">paste url → press play</div>
+  </div>
+  <div class="buffer-overlay" id="buf"><div class="spinner"></div></div>
+</div>
+
+<div class="status-bar">
+  <div class="sb-item">
+    <div class="sb-key">Status</div>
+    <div class="sb-val" id="sb-status">idle</div>
+  </div>
+  <div class="sb-item">
+    <div class="sb-key">Stream</div>
+    <div class="sb-val" id="sb-stream">—</div>
+  </div>
+  <div class="sb-item">
+    <div class="sb-key">Segments loaded</div>
+    <div class="sb-val" id="sb-segs">0</div>
+  </div>
+  <div class="sb-item">
+    <div class="sb-key">Buffer ahead</div>
+    <div class="sb-val" id="sb-buf">—</div>
+    <div style="height:3px;background:var(--border);border-radius:2px;margin-top:4px;overflow:hidden">
+      <div id="buf-fill" style="height:100%;width:0%;background:var(--green);border-radius:2px;transition:width 0.5s,background 0.5s"></div>
+    </div>
+  </div>
+  <div class="sb-item">
+    <div class="sb-key">Bandwidth</div>
+    <div class="sb-val" id="sb-bw">—</div>
+  </div>
+  <div class="sb-item">
+    <div class="sb-key">Proxy</div>
+    <div class="sb-val ok" id="sb-proxy">localhost:3000</div>
+  </div>
+</div>
+
+<div class="log-card">
+  <div class="log-header">
+    Event Log
+    <span class="log-clear" onclick="clearLog()">clear</span>
+  </div>
+  <div id="log-lines"></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/hls.js/1.4.12/hls.min.js"></script>
+<script>
+const PROXY = 'http://localhost:3000';
+let hls = null;
+let segCount = 0;
+
+async function checkProxy() {
+  try {
+    await fetch(`${PROXY}/`, { signal: AbortSignal.timeout(2500) });
+    setProxy(true);
+  } catch {
+    setProxy(false);
+  }
+}
+
+function setProxy(online) {
+  const pill = document.getElementById('proxy-pill');
+  const sb   = document.getElementById('sb-proxy');
+  if (online) {
+    pill.textContent = '⬤ proxy online';
+    pill.className = 'proxy-pill';
+    sb.textContent = 'localhost:3000';
+    sb.className = 'sb-val ok';
+    log('Proxy online at localhost:3000', 'ok');
+  } else {
+    pill.textContent = '⬤ proxy offline';
+    pill.className = 'proxy-pill offline';
+    sb.textContent = 'OFFLINE';
+    sb.className = 'sb-val err';
+    log('Proxy not running! Run: node proxy.js', 'err');
+  }
+}
+
+checkProxy();
+
+function parseTokens(rawUrl) {
+  try {
+    const u = new URL(rawUrl);
+    const st = u.searchParams.get('st');
+    const e  = u.searchParams.get('e');
+    const set = st || e;
+    document.getElementById('tok-host').textContent = `host: ${u.hostname}`;
+    document.getElementById('tok-st').textContent   = `st: ${st ? st.substring(0,16)+'…' : '—'}`;
+    document.getElementById('tok-e').textContent    = `e: ${e ? new Date(e*1000).toLocaleTimeString() : '—'}`;
+    ['tok-host','tok-st','tok-e'].forEach(id =>
+      document.getElementById(id).className = 'token-badge' + (set ? ' set' : '')
+    );
+  } catch {}
+}
+
+document.getElementById('stream-url').addEventListener('input', e => parseTokens(e.target.value.trim()));
+
+function startStream() {
+  const raw = document.getElementById('stream-url').value.trim();
+  if (!raw) { log('Enter a stream URL first', 'err'); return; }
+
+  parseTokens(raw);
+  stopStream(false);
+  segCount = 0;
+
+  document.getElementById('sb-segs').textContent = '0';
+  document.getElementById('sb-bw').textContent = '—';
+  document.getElementById('sb-status').textContent = 'connecting…';
+  document.getElementById('sb-status').className = 'sb-val warn';
+
+  try {
+    const u = new URL(raw);
+    document.getElementById('sb-stream').textContent = u.pathname.split('/').pop() || raw;
+  } catch { document.getElementById('sb-stream').textContent = raw.substring(0,40); }
+
+  showBuf(true);
+
+  const proxyUrl = `${PROXY}/proxy?url=${encodeURIComponent(raw)}`;
+  log(`Starting stream…`, 'info');
+  log(`URL: ${raw.substring(0, 80)}`, '');
+
+  const vid = document.getElementById('vid');
+
+  if (Hls.isSupported()) {
+    hls = new Hls({
+      enableWorker: true,
+
+      // ── Buffer sizing — give more runway for a proxied stream ──
+      maxBufferLength: 60,           // try to keep 60s buffered
+      maxMaxBufferLength: 120,       // allow up to 120s
+      maxBufferSize: 120 * 1000 * 1000, // 120 MB buffer cap
+      maxBufferHole: 1.0,            // tolerate up to 1s gaps without stalling
+
+      // ── Live sync — stay a bit further back so segments are ready ──
+      lowLatencyMode: false,         // OFF: low-latency mode fights large buffers
+      liveSyncDurationCount: 4,      // stay 4 segments behind live edge
+      liveMaxLatencyDurationCount: 10,
+      liveBackBufferLength: 30,
+
+      // ── Stall recovery ──
+      highBufferWatchdogPeriod: 4,   // check buffer health every 4s
+      nudgeOffset: 0.2,              // nudge playhead 0.2s when stalled
+      nudgeMaxRetry: 8,              // try up to 8 nudges before giving up
+
+      // ── Fragment loading ──
+      fragLoadingTimeOut: 20000,
+      fragLoadingMaxRetry: 6,
+      fragLoadingRetryDelay: 1000,
+      fragLoadingMaxRetryTimeout: 8000,
+
+      // ── Manifest / level loading ──
+      manifestLoadingTimeOut: 15000,
+      manifestLoadingMaxRetry: 4,
+      levelLoadingTimeOut: 15000,
+      levelLoadingMaxRetry: 4,
+    });
+
+    hls.loadSource(proxyUrl);
+    hls.attachMedia(vid);
+
+    hls.on(Hls.Events.MANIFEST_PARSED, (_, data) => {
+      log(`Manifest OK — ${data.levels.length} quality level(s)`, 'ok');
+      document.getElementById('idle').classList.add('hidden');
+      showBuf(false);
+      vid.play().catch(() => {});
+      document.getElementById('sb-status').innerHTML = '<span class="live-badge"><span class="live-dot"></span> LIVE</span>';
+    });
+
+    hls.on(Hls.Events.FRAG_LOADED, (_, data) => {
+      segCount++;
+      document.getElementById('sb-segs').textContent = segCount;
+      const kb = Math.round((data.frag.stats.loaded || 0) / 1024);
+      if (segCount <= 5 || segCount % 10 === 0)
+        log(`Segment #${segCount} — ${kb} KB (seq ${data.frag.sn})`, '');
+    });
+
+    hls.on(Hls.Events.FRAG_BUFFERED, () => showBuf(false));
+
+    hls.on(Hls.Events.BANDWIDTH_ESTIMATE, (_, d) => {
+      document.getElementById('sb-bw').textContent = (d.newEstimate / 1e6).toFixed(2) + ' Mbps';
+    });
+
+    // ── Buffer update: show current buffer depth ──
+    hls.on(Hls.Events.BUFFER_APPENDED, () => {
+      const buf = vid.buffered;
+      if (buf.length > 0) {
+        const ahead = (buf.end(buf.length - 1) - vid.currentTime).toFixed(1);
+        document.getElementById('sb-buf').textContent = `${ahead}s`;
+        // Update bar fill
+        const pct = Math.min(100, (ahead / 30) * 100);
+        document.getElementById('buf-fill').style.width = pct + '%';
+        document.getElementById('buf-fill').style.background =
+          ahead < 4 ? 'var(--red)' : ahead < 10 ? 'var(--yellow)' : 'var(--green)';
+      }
+    });
+
+    let stallCount = 0;
+    hls.on(Hls.Events.ERROR, (_, d) => {
+      if (!d.fatal) {
+        if (d.details === 'bufferStalledError') {
+          stallCount++;
+          log(`Buffer stall #${stallCount} — nudging playhead…`, 'warn');
+          // Manual nudge: jump slightly forward past the stall point
+          try {
+            const buf = vid.buffered;
+            if (buf.length > 0) {
+              const bufEnd = buf.end(buf.length - 1);
+              const gap = bufEnd - vid.currentTime;
+              if (gap < 0.5) {
+                // We're at the edge — skip forward to next buffered range
+                vid.currentTime = bufEnd - 0.1;
+                log(`Jumped to buffer edge (${bufEnd.toFixed(2)}s)`, 'warn');
+              }
+            }
+          } catch (e) {}
+          return;
+        }
+        log(`[warn] ${d.details}`, 'warn');
+        return;
+      }
+
+      // Fatal errors
+      log(`[fatal] ${d.type} — ${d.details}`, 'err');
+      document.getElementById('sb-status').textContent = 'error';
+      document.getElementById('sb-status').className = 'sb-val err';
+      showBuf(false);
+
+      if (d.type === Hls.ErrorTypes.NETWORK_ERROR) {
+        log('Network error — reconnecting in 2s…', 'warn');
+        setTimeout(() => { if (hls) hls.startLoad(); }, 2000);
+      } else if (d.type === Hls.ErrorTypes.MEDIA_ERROR) {
+        log('Media error — attempting recovery…', 'warn');
+        hls.recoverMediaError();
+      }
+    });
+
+  } else if (vid.canPlayType('application/vnd.apple.mpegurl')) {
+    vid.src = proxyUrl;
+    vid.addEventListener('loadedmetadata', () => {
+      document.getElementById('idle').classList.add('hidden');
+      showBuf(false);
+      vid.play().catch(() => {});
+      log('Native HLS playing', 'ok');
+    }, { once: true });
+    log('Using native HLS (Safari)', 'info');
+  } else {
+    log('HLS not supported in this browser', 'err');
+  }
+}
+
+function stopStream(resetUi = true) {
+  if (hls) { hls.destroy(); hls = null; }
+  if (resetUi) {
+    const vid = document.getElementById('vid');
+    vid.pause(); vid.src = '';
+    document.getElementById('idle').classList.remove('hidden');
+    document.getElementById('sb-status').textContent = 'idle';
+    document.getElementById('sb-status').className = 'sb-val';
+    document.getElementById('sb-stream').textContent = '—';
+    document.getElementById('sb-bw').textContent = '—';
+    document.getElementById('sb-buf').textContent = '—';
+    document.getElementById('buf-fill').style.width = '0%';
+    showBuf(false);
+    log('Stream stopped', 'warn');
+  }
+}
+
+function showBuf(on) { document.getElementById('buf').classList.toggle('show', on); }
+
+function log(msg, type = '') {
+  const el = document.getElementById('log-lines');
+  const t  = new Date().toTimeString().substring(0, 8);
+  const d  = document.createElement('div');
+  d.className = `log-line ${type}`;
+  d.textContent = `[${t}] ${msg}`;
+  el.appendChild(d);
+  el.scrollTop = el.scrollHeight;
+  while (el.children.length > 80) el.removeChild(el.firstChild);
+}
+
+function clearLog() { document.getElementById('log-lines').innerHTML = ''; }
+
+document.getElementById('stream-url').addEventListener('keydown', e => { if (e.key === 'Enter') startStream(); });
+
+const vid = document.getElementById('vid');
+vid.addEventListener('waiting', () => showBuf(true));
+vid.addEventListener('playing', () => showBuf(false));
+vid.addEventListener('canplay', () => showBuf(false));
+</script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+{
+  "name": "iptv-visualizer",
+  "version": "1.0.0",
+  "description": "IPTV visualizer with HLS proxy — injects correct User-Agent for stream access",
+  "main": "proxy.js",
+  "scripts": {
+    "start": "node proxy.js"
+  },
+  "engines": {
+    "node": ">=14.0.0"
+  }
+}
